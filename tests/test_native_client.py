@@ -88,7 +88,7 @@ class FakeTrader:
 
     def order_stock_async(self, acc, code, op, vol, pt, price, strategy, remark):
         self.calls.append(("order", code, op, vol, pt, price))
-        self.orders.append(FakeOrder(status=50, sysid="X1"))
+        self.orders.append(FakeOrder(status=50, sysid="X1", remark=remark))
         return 6
 
     def cancel_order_stock_sysid(self, acc, market, sysid):
@@ -117,7 +117,7 @@ class FakePosition:
 
 
 class FakeOrder:
-    def __init__(self, status, sysid):
+    def __init__(self, status, sysid, remark=""):
         self.order_status = status
         self.order_sysid = sysid
         self.stock_code = "600519.SH"
@@ -125,7 +125,7 @@ class FakeOrder:
         self.price = 0.01
         self.order_volume = 100
         self.traded_volume = 0
-        self.order_remark = ""
+        self.order_remark = remark
 
 
 class FakeClient(NativeMiniQmtClient):
@@ -198,6 +198,25 @@ def test_credit_reports_all_four_surfaces() -> None:
     out = c.credit()
     assert len(out) == 4
     assert all(v["ok"] for v in out.values())
+
+
+def test_order_once_is_idempotent() -> None:
+    c = FakeClient().connect()
+    first = c.order_once("600519.SH", 100, "buy", 0.01, key="idem-1")
+    assert first["ok"] is True and first["duplicate"] is False
+    second = c.order_once("600519.SH", 100, "buy", 0.01, key="idem-1")
+    assert second["duplicate"] is True
+    assert second["order_sysid"] == "X1"
+    assert len(c.orders()) == 1
+
+
+def test_ensure_connected_recovers_after_stop(monkeypatch) -> None:
+    c = FakeClient()
+    c.connect()
+    c.stop()
+    assert c._trader is None
+    monkeypatch.setattr(FakeClient, "healthy", lambda self: True)
+    assert c.ensure_connected(attempts=2) is c
 
 
 def test_account_status_and_infos_are_normalized() -> None:

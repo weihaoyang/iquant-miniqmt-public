@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -79,19 +80,45 @@ def cmd_bench(args) -> int:
     return 0
 
 
+def _native_connect(args, NativeMiniQmtClient, acct, atype):
+    """Connect, self-healing a dropped account login once if necessary."""
+    client = NativeMiniQmtClient(account=acct, account_type=atype,
+                                 root=args.root)
+    try:
+        client.connect()
+        client.subscribe()
+        if client.healthy():
+            time.sleep(0.5)
+            return client
+        raise ConnectionError("connected but queries returned no asset")
+    except Exception as first:                     # noqa: BLE001
+        client.stop()
+        if getattr(args, "no_self_heal", False):
+            raise
+        watchdog = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "iquant_ensure_login.py")
+        if not os.path.isfile(watchdog):
+            raise
+        print("[iquant] Connection unhealthy (%r); invoking login watchdog..."
+              % first, file=sys.stderr)
+        try:
+            subprocess.run([sys.executable, "-X", "utf8", watchdog],
+                           capture_output=True, text=True, timeout=240)
+        except Exception as exc:                    # noqa: BLE001
+            print("[iquant] watchdog failed: %r" % exc, file=sys.stderr)
+        return client.ensure_connected(attempts=3, delay=1.0)
+
+
 def cmd_native(args) -> int:
     """Primary path: the terminal's own miniQMT server (no strategy, no GUI)."""
     from quant_runtime.infrastructure.qmt_transport.native_client import (
         NativeMiniQmtClient)
 
-    acct = _account(args) or "ACCOUNT_STOCK"
+    acct = _account(args) or os.environ.get("QMT_ACCOUNT", "ACCOUNT_STOCK")
     atype = getattr(args, "account_type", "") or "STOCK"
     if str(atype).isdigit():
         atype = int(atype)
-    client = NativeMiniQmtClient(account=acct, account_type=atype,
-                                 root=args.root).connect()
-    client.subscribe()
-    time.sleep(0.5)
+    client = _native_connect(args, NativeMiniQmtClient, acct, atype)
     try:
         if args.cmd == "account":
             _print({"ok": True, "asset": client.account_info()})
@@ -118,11 +145,16 @@ def cmd_native(args) -> int:
             _print({"ok": True, "count": len(rows), "accounts": rows})
         elif args.cmd in ("buy", "sell"):
             before = {r["order_sysid"] for r in client.orders()}
-            seq = client.order(args.code, args.volume, args.cmd, args.price,
-                               args.price_type)
-            out = {"ok": seq is not None and seq > 0, "seq": seq,
-                   "side": args.cmd, "code": args.code, "volume": args.volume,
-                   "price": args.price}
+            side = args.cmd
+            key = args.key or ("%s-%s-%s-%s-%d" % (
+                side, args.code, args.volume, args.price, int(time.time() // 60)))
+            sub = client.order_once(args.code, args.volume, side, args.price,
+                                    key=key)
+            seq = sub.get("seq")
+            out = {"ok": sub["ok"], "seq": seq, "side": side,
+                   "code": args.code, "volume": args.volume, "price": args.price,
+                   "key": key, "duplicate": sub.get("duplicate", False),
+                   "order_sysid": sub.get("order_sysid")}
             if args.wait > 0:
                 target = None
                 deadline = time.time() + args.wait
@@ -201,6 +233,8 @@ def main() -> int:
                    default="native",
                    help="native = terminal miniQMT server (default); "
                         "rpc/agent = legacy fallbacks")
+    p.add_argument("--no-self-heal", action="store_true",
+                   help="do not invoke the login watchdog on connection failure")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status", help="transport readiness (read-only)")
@@ -225,6 +259,8 @@ def main() -> int:
         q.add_argument("--price-type", type=int, default=api.PR_TYPE_FIX)
         q.add_argument("--wait", type=float, default=0.0,
                        help="seconds to wait for the order to become visible")
+        q.add_argument("--key", default="",
+                       help="idempotency key: repeated calls will not double-order")
 
     qc = sub.add_parser("cancel")
     qc.add_argument("--order-id", type=int, default=0)

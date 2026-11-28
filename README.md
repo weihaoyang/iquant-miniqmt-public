@@ -197,6 +197,14 @@ print(c.latency())                       # {'n': 20, 'p50': ..., ...}
 └── examples/               # 合成证据样例（无真实账户数据）
 ```
 
+## 🛡 高可用外围（自愈）
+
+- `NativeMiniQmtClient.ensure_connected()`：断线/掉登录后带退避重连，并用真实查询做健康检查。
+- CLI 自动自愈：原生连接失败时自动跑 `iquant_ensure_login.py`，再重连；`--no-self-heal` 可关闭。
+- 幂等下单：`order_once(key=...)` 用 `order_remark` 携带幂等键，重复调用不会下第二笔；
+  CLI `buy|sell --key <id>` 可显式指定。
+- 看门狗：定期检查账户状态与终端进程；无活单时才动 UI；终端进程消失会自动拉起。
+
 ## 🧪 测试
 
 ```bash

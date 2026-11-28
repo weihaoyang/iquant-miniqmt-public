@@ -88,6 +88,31 @@ class NativeMiniQmtClient:
                 self._trader.stop()
             except Exception:
                 pass
+        self._trader = None
+        self._account_obj = None
+
+    def healthy(self) -> bool:
+        """A connection is healthy only if a real query returns an asset row."""
+        try:
+            return bool(self.account_info())
+        except Exception:
+            return False
+
+    def ensure_connected(self, attempts: int = 3,
+                         delay: float = 1.0) -> "NativeMiniQmtClient":
+        """Reconnect with backoff; tolerates a terminal restart or gateway drop."""
+        last = None
+        for n in range(attempts):
+            try:
+                self.connect()
+                self.subscribe()
+                if self.healthy():
+                    return self
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+            self.stop()
+            time.sleep(delay * (n + 1))
+        raise ConnectionError("miniQMT not available: %r" % (last,))
 
     # -- queries -------------------------------------------------------------
     def account_info(self) -> Optional[Dict[str, Any]]:
@@ -161,7 +186,8 @@ class NativeMiniQmtClient:
 
     # -- trading -------------------------------------------------------------
     def order(self, code: str, volume: int, side: str = "buy",
-              price: float = 0.0, price_type: Optional[int] = None) -> Any:
+              price: float = 0.0, price_type: Optional[int] = None,
+              remark: Optional[str] = None) -> Any:
         """Submit asynchronously; returns the request seq (trade is accepted).
 
         ``order_stock`` (sync) blocks on this build because the answer arrives
@@ -173,15 +199,34 @@ class NativeMiniQmtClient:
             k.FIX_PRICE if price and price > 0 else k.LATEST_PRICE)
         return self._trader.order_stock_async(
             self._account_obj, code, op, int(volume), pt, float(price),
-            self.strategy_name, self.remark)
+            self.strategy_name, self.remark if remark is None else remark)
+
+    def order_once(self, code: str, volume: int, side: str = "buy",
+                   price: float = 0.0, key: str = "") -> Dict[str, Any]:
+        """Idempotent submit: a repeated call with the same key cannot double-order.
+
+        The key is carried in ``order_remark``; before submitting we look for an
+        existing order with that remark and return it instead.
+        """
+        key = str(key or ("%s-%s-%s-%s" % (side, code, volume, price)))
+        existing = [r for r in self.orders() if r.get("remark") == key]
+        if existing:
+            return {"ok": True, "duplicate": True,
+                    "order_sysid": existing[-1]["order_sysid"],
+                    "order": existing[-1]}
+        seq = self.order(code, volume, side, price, remark=key)
+        return {"ok": seq is not None and seq > 0, "duplicate": False,
+                "seq": seq, "key": key}
 
     def buy(self, code: str, volume: int, price: float = 0.0,
-            price_type: Optional[int] = None) -> Any:
-        return self.order(code, volume, "buy", price, price_type)
+            price_type: Optional[int] = None,
+            remark: Optional[str] = None) -> Any:
+        return self.order(code, volume, "buy", price, price_type, remark)
 
     def sell(self, code: str, volume: int, price: float = 0.0,
-             price_type: Optional[int] = None) -> Any:
-        return self.order(code, volume, "sell", price, price_type)
+             price_type: Optional[int] = None,
+             remark: Optional[str] = None) -> Any:
+        return self.order(code, volume, "sell", price, price_type, remark)
 
     def cancel(self, sysid: Any, code: str = "") -> Any:
         """Cancel by broker order id (``order_sysid``); market inferred from code."""

@@ -36,7 +36,31 @@ def probe():
     return states, live, asset
 
 
+def terminal_running() -> bool:
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "[bool](Get-Process XtItClient -ErrorAction SilentlyContinue)"],
+            capture_output=True, text=True, timeout=15)
+        return "True" in out.stdout
+    except Exception:
+        return False
+
+
+def start_terminal() -> None:
+    exe = os.path.join(nx.resolve_root(), "bin.x64", "XtItClient.exe")
+    if not os.path.isfile(exe):
+        raise RuntimeError("XtItClient.exe not found under %s" % exe)
+    subprocess.Popen([exe, "reboot"],
+                     cwd=os.path.dirname(exe),
+                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    time.sleep(90)          # auto-login + autorun need a moment
+
+
 def main() -> int:
+    if not terminal_running():
+        print("terminal process missing; relaunching", flush=True)
+        start_terminal()
     states, live, asset = probe()
     print("status:", states, "live orders:", live, flush=True)
     if all(s == 0 for _, s in states) and asset and asset.get("cash"):
