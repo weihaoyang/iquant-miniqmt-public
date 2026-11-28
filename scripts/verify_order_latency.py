@@ -31,12 +31,13 @@ def main() -> int:
     try:
         for n in range(5):
             before = {r["order_sysid"] for r in c.orders()}
-            t0 = time.perf_counter()
+            t0w = time.time()
+            t0p = time.perf_counter()
             seq = c.buy("600519.SH", 100, 0.01)
-            call_ms = (time.perf_counter() - t0) * 1000
+            call_ms = (time.perf_counter() - t0p) * 1000
 
             target = None
-            deadline = t0 + 5
+            deadline = t0w + 5
             while time.time() < deadline:
                 for row in c.orders():
                     if row["order_sysid"] not in before:
@@ -45,7 +46,7 @@ def main() -> int:
                 if target and target["status"] == 50:
                     break
                 time.sleep(0.001)
-            ack_ms = (time.perf_counter() - t0) * 1000
+            ack_ms = (time.perf_counter() - t0p) * 1000
 
             if not target:
                 result["rounds"].append({"call_ms": round(call_ms, 3),
@@ -53,17 +54,18 @@ def main() -> int:
                 continue
 
             sysid = target["order_sysid"]
-            t1 = time.perf_counter()
+            t1w = time.time()
+            t1p = time.perf_counter()
             rc = c.cancel(sysid, "600519.SH")
-            cancel_ms = (time.perf_counter() - t1) * 1000
-            deadline = time.time() + 5
+            cancel_ms = (time.perf_counter() - t1p) * 1000
+            deadline = t1w + 5
             while time.time() < deadline:
                 row = next((r for r in c.orders()
                             if r["order_sysid"] == sysid), None)
                 if row and row["status"] == 54:
                     break
                 time.sleep(0.001)
-            cancel_ack_ms = (time.perf_counter() - t1) * 1000
+            cancel_ack_ms = (time.perf_counter() - t1p) * 1000
             result["rounds"].append({
                 "seq": seq, "sysid": sysid,
                 "call_ms": round(call_ms, 3),
