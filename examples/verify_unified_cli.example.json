@@ -1,0 +1,21 @@
+{
+  "_note": "SYNTHETIC EXAMPLE - no real account, order, amount or timestamp",
+  "account": "ACCOUNT_STOCK_PLACEHOLDER",
+  "session": 1234567890123,
+  "connect_ms": 20.0,
+  "asset": {
+    "account": "ACCOUNT_STOCK_PLACEHOLDER",
+    "cash": 0.0,
+    "frozen_cash": 0.0,
+    "market_value": 0.0,
+    "total_asset": 0.0
+  },
+  "positions": {"count": 0, "samples": []},
+  "orders": {"count": 0},
+  "buy": {"seq": 1, "order_sysid": "ORDER_ID_PLACEHOLDER", "status": 50},
+  "sell": {"seq": 2, "order_sysid": "ORDER_ID_PLACEHOLDER", "status": 50},
+  "cancels": [{"sysid": "ORDER_ID_PLACEHOLDER", "rc": 0}],
+  "latency_ms": {"n": 20, "min": 0.05, "p50": 0.07, "max": 0.10},
+  "live_orders_after": 0,
+  "finished_at": "SYNTHETIC"
+}
