@@ -162,6 +162,24 @@ print(c.latency())                       # {'n': 20, 'p50': ..., ...}
 
 ---
 
+## 🔗 直接接入 QuantStudio（与标准 miniQMT 体验完全对齐）
+
+本仓库除提供原生 `NativeMiniQmtClient` 与统一 CLI 外，还内置了与 **QuantStudio** 标准 `miniQMT` / `QmtLink v1` 接口 100% 对齐的双接入模式：
+
+- **方式一：本机原生 XtQuant 直连（推荐，零中间服务）**
+  在 QuantStudio 桌面端「执行风控 → A 股 · miniQMT → 本机 XtQuant」或 CLI（`qs gateway qmt live prepare` / `qs gateway qmt observe`）中直接选择已开通合法外部接入权限的终端 `userdata` / `userdata_mini` 目录与资金账号，即可直接复用 `xtquant` 原生回报与本地账本。
+- **方式二：标准 `QmtLink v1` 本地 HTTP 桥接（免装第二套终端）**
+  运行仓库内置的仅限本机回环（`127.0.0.1`）桥接服务：
+  ```bash
+  python scripts/run_qmtlink_bridge.py \
+    --account "<资金账号>" \
+    --userdata "<miniQMT 或兼容终端的 userdata 目录>" \
+    --api-key "<自定义本地密钥>"
+  ```
+  随后在 QuantStudio「执行风控 → 交易网关 → A 股 · miniQMT → QmtLink v1 兼容桥接」填入 `http://127.0.0.1:8000` 与同一 `API 密钥`，即可直接读取资金、可卖/冻结持仓、当日成交与行情快照。
+
+---
+
 ## ✅ 能力矩阵（不吹牛版）
 
 | 能力 | 状态 |
